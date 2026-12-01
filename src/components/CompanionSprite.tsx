@@ -45,8 +45,6 @@ export default function CompanionSprite({
       const offsetTop = viewport?.offsetTop ?? 0;
       const bounds = editor.view.dom.getBoundingClientRect();
       let lineY = lastLine.current ?? bounds.top;
-      let caretX = bounds.right;
-      const following = !paused && editor.view.dom.contains(document.activeElement);
 
       if (!paused) {
         // CodeMirror owns its own selection; prefer the visible DOM caret when it is
@@ -56,16 +54,13 @@ export default function CompanionSprite({
           const caret = selection.getRangeAt(0).getBoundingClientRect();
           if (caret.height) {
             lineY = caret.top;
-            caretX = caret.right;
           } else {
             const caret = editor.view.coordsAtPos(editor.state.selection.head);
             lineY = caret.top;
-            caretX = caret.right;
           }
         } else {
           const caret = editor.view.coordsAtPos(editor.state.selection.head);
           lineY = caret.top;
-          caretX = caret.right;
         }
         lastLine.current = lineY;
       }
@@ -76,7 +71,8 @@ export default function CompanionSprite({
         if (target)
           lineY = (target.querySelector('.inline-answer') || target).getBoundingClientRect().top;
       }
-      const anchorX = following && !busy && !thought && !anchorId ? caretX + 28 : bounds.right + 18;
+      // Follow the line in the margin. Interpolating across a fast-moving caret covers text.
+      const anchorX = bounds.right + 18;
       const x = Math.max(12, Math.min(anchorX, width - 60));
       const y = Math.max(offsetTop + 100, Math.min(lineY - 12, offsetTop + height - 168));
       setPosition((old) =>

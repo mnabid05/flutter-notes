@@ -11,6 +11,16 @@ export type AgentAnswer = z.infer<typeof responseSchema> & {
   mode: 'live' | 'offline';
   stale?: boolean;
 };
+export const agentEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('stage'), stage: z.string().max(400) }),
+  z.object({ type: z.literal('preview'), message: z.string().max(5000) }),
+  z.object({
+    type: z.literal('result'),
+    revision: z.string().max(40),
+    answer: responseSchema.extend({ mode: z.enum(['live', 'offline']) }).nullable(),
+  }),
+  z.object({ type: z.literal('error'), message: z.string().max(1000) }),
+]);
 export const requestSchema = z.object({
   noteId: z.string().regex(/^[a-zA-Z0-9-]{1,80}$/),
   prompt: z.string().max(4000),

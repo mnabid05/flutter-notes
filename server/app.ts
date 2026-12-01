@@ -4,7 +4,7 @@ import { NoteStore } from './store';
 import { requestSchema } from '../src/lib/schema';
 import { policies } from '../src/lib/policy';
 import { respond } from './companion';
-export function createApp(directory = '.data/notes') {
+export function createApp(directory = '.data/notes', responder: typeof respond = respond) {
   const app = express();
   const store = new NoteStore(directory);
   app.disable('x-powered-by');
@@ -87,7 +87,9 @@ export function createApp(directory = '.data/notes') {
       input.intent === 'ambient' &&
       now - (ambientTimes.get(input.noteId) || 0) < policies[input.intervention].cooldown
     ) {
-      res.type('application/x-ndjson').end(JSON.stringify({ type: 'result', answer: null }) + '\n');
+      res
+        .type('application/x-ndjson')
+        .end(JSON.stringify({ type: 'result', answer: null, revision: input.revision }) + '\n');
       return;
     }
     if (input.intent === 'ambient') ambientTimes.set(input.noteId, now);
@@ -100,13 +102,17 @@ export function createApp(directory = '.data/notes') {
     const timeout = setTimeout(() => controller.abort(), 45000);
     res.on('close', () => controller.abort());
     res.status(200).type('application/x-ndjson').setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
     const send = (event: unknown) => {
-      if (!res.destroyed) res.write(JSON.stringify(event) + '\n');
+      if (!res.destroyed && !controller.signal.aborted) res.write(JSON.stringify(event) + '\n');
     };
     try {
-      const answer = await respond(input, controller.signal, (stage) =>
-        send({ type: 'stage', stage }),
+      const answer = await responder(
+        input,
+        controller.signal,
+        (stage) => send({ type: 'stage', stage }),
+        (message) => send({ type: 'preview', message }),
       );
       if (!controller.signal.aborted) send({ type: 'result', answer, revision: input.revision });
     } catch (e) {
@@ -115,9 +121,10 @@ export function createApp(directory = '.data/notes') {
           type: 'error',
           message: controller.signal.aborted
             ? 'This thought took too long. Try a shorter question.'
-            : 'The AI connection failed. Check the server’s API key and model access, then try again.',
+            : 'Your companion couldn’t finish this thought. Try again in a moment.',
         });
-      console.error('Companion request failed:', e instanceof Error ? e.name : 'unknown');
+      if (!controller.signal.aborted)
+        console.error('Companion request failed:', e instanceof Error ? e.name : 'unknown');
     } finally {
       clearTimeout(timeout);
       if (running.get(input.noteId) === controller) running.delete(input.noteId);
@@ -127,14 +134,12 @@ export function createApp(directory = '.data/notes') {
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
   app.use(
     (error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-      res
-        .status(error instanceof z.ZodError ? 400 : 500)
-        .json({
-          error:
-            error instanceof z.ZodError
-              ? 'Invalid note data.'
-              : 'Could not save this note. Your local copy is still available.',
-        });
+      res.status(error instanceof z.ZodError ? 400 : 500).json({
+        error:
+          error instanceof z.ZodError
+            ? 'Invalid note data.'
+            : 'Could not save this note. Your local copy is still available.',
+      });
     },
   );
   return app;

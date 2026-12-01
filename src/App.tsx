@@ -10,6 +10,8 @@ import { policies, fingerprint, shouldEvaluate, type Intervention } from './lib/
 import { noteText, contextWindow } from './lib/context';
 import { askAgent } from './lib/agent-client';
 import type { AgentAnswer, AgentRequest } from './lib/schema';
+import { beginThoughtTransaction } from './lib/thought';
+import { AgentActivityContext, type AgentActivity } from './components/AgentActivity';
 
 function stored(key: string, fallback: string) {
   try {
@@ -32,7 +34,8 @@ function patchTurn(ed: Editor, id: string, attrs: Record<string, unknown>) {
   ed.view.dispatch(
     ed.state.tr
       .setNodeMarkup(position, undefined, { ...node.attrs, ...attrs })
-      .setMeta('agent', true),
+      .setMeta('agent', true)
+      .setMeta('addToHistory', false),
   );
   return true;
 }
@@ -55,13 +58,17 @@ export default function App() {
   const [mode, setMode] = useState<'live' | 'offline'>('offline');
   const [ambient, setAmbient] = useState<AgentAnswer | null>(null);
   const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<AgentActivity | null>(null);
   const [anchorId, setAnchorId] = useState<string | undefined>();
   const [math, setMath] = useState<{ pos: number; latex: string } | null>(null);
   const editor = useRef<Editor | null>(null);
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
-  const pending = useRef<{ controller: AbortController; editor: Editor; turnId?: string } | null>(
-    null,
-  );
+  const pending = useRef<{
+    controller: AbortController;
+    editor: Editor;
+    turnId?: string;
+    preview: string;
+  } | null>(null);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const drift = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previous = useRef('');
@@ -180,11 +187,15 @@ export default function App() {
       if (run.turnId)
         patchTurn(run.editor, run.turnId, {
           status: 'error',
-          message: 'This thought was stopped. You can come back to it whenever you like.',
+          message: run.preview,
+          error: run.preview
+            ? 'Stopped here. This reply is unfinished.'
+            : 'This thought was stopped. You can come back to it whenever you like.',
         });
     }
     pending.current = null;
     setBusy(false);
+    setActivity(null);
     setStatus('resting');
     setAnchorId(undefined);
   }
@@ -196,22 +207,28 @@ export default function App() {
     if (idle.current) clearTimeout(idle.current);
     if (drift.current) clearTimeout(drift.current);
     const controller = new AbortController();
-    pending.current = { controller, editor: ed, turnId };
+    const run = { controller, editor: ed, turnId, preview: '' };
+    pending.current = run;
     const revision = fingerprint(noteText(ed));
     setAmbient(null);
     setBusy(true);
     setStatus('thinking');
     setStage('Following your thought…');
     setAnchorId(turnId);
+    setActivity(turnId ? { turnId, stage: 'Following your thought…', message: '' } : null);
     if (turnId)
       patchTurn(ed, turnId, {
         status: 'thinking',
-        message: 'Following your thought…',
+        message: '',
+        error: '',
         blocks: [],
         accepted: false,
       });
     const history: AgentRequest['history'] = [];
+    let selection = '';
     ed.state.doc.descendants((node) => {
+      if (node.type.name === 'agentTurn' && node.attrs.turnId === turnId)
+        selection = String(node.attrs.selection || '').slice(0, 4000);
       if (
         node.type.name === 'agentTurn' &&
         node.attrs.turnId !== turnId &&
@@ -229,7 +246,7 @@ export default function App() {
           noteId: note.id,
           prompt: text,
           context: contextWindow(noteText(ed)),
-          selection: '',
+          selection,
           revision,
           intent,
           intervention: level,
@@ -237,11 +254,18 @@ export default function App() {
         },
         controller.signal,
         (s) => {
+          if (controller.signal.aborted) return;
           setStage(s);
-          if (turnId) patchTurn(ed, turnId, { message: s });
+          if (turnId) setActivity({ turnId, stage: s, message: run.preview });
+        },
+        (message) => {
+          if (controller.signal.aborted || !turnId) return;
+          run.preview = message;
+          setActivity({ turnId, stage: 'Thinking it through…', message });
         },
       );
       if (controller.signal.aborted) return;
+      if (!result && turnId) throw new Error('Your companion didn’t return a reply. Try again.');
       if (result) {
         if (turnId) {
           patchTurn(ed, turnId, { ...result, status: 'done' });
@@ -255,12 +279,14 @@ export default function App() {
       if (!controller.signal.aborted) {
         const message =
           e instanceof Error ? e.message : 'Your companion couldn’t connect. Try again.';
-        if (turnId) patchTurn(ed, turnId, { status: 'error', message });
+        if (turnId)
+          patchTurn(ed, turnId, { status: 'error', message: run.preview, error: message });
         else setAmbient({ message, blocks: [], mode });
       }
     } finally {
       if (pending.current?.controller === controller) {
         pending.current = null;
+        setActivity(null);
         setBusy(false);
         setStage('');
         if (turnId)
@@ -278,17 +304,8 @@ export default function App() {
   function beginThought() {
     const ed = editor.current;
     if (!ed || ed.isDestroyed) return;
-    const { $from } = ed.state.selection;
-    if ($from.parent.type.name === 'paragraph' && !$from.parent.textContent) {
-      ed.chain().focus().insertContent('/ ').run();
-    } else
-      ed.chain()
-        .focus()
-        .insertContentAt(ed.state.doc.content.size, {
-          type: 'paragraph',
-          content: [{ type: 'text', text: '/ ' }],
-        })
-        .run();
+    ed.view.dispatch(beginThoughtTransaction(ed.state));
+    ed.view.focus();
   }
   function openNote(id: string) {
     stopCurrent();
@@ -371,16 +388,18 @@ export default function App() {
             placeholder="Untitled thought"
           />
           <div className="document-wrap">
-            <NoteEditor
-              key={note.id}
-              note={note}
-              onEditor={setEditor}
-              onChange={onChange}
-              onSave={setSave}
-              onAsk={(text, id) => void request('ask', text, id)}
-              onStop={stopCurrent}
-              onMath={(pos, latex) => setMath({ pos, latex })}
-            />
+            <AgentActivityContext.Provider value={activity}>
+              <NoteEditor
+                key={note.id}
+                note={note}
+                onEditor={setEditor}
+                onChange={onChange}
+                onSave={setSave}
+                onAsk={(text, id) => void request('ask', text, id)}
+                onStop={stopCurrent}
+                onMath={(pos, latex) => setMath({ pos, latex })}
+              />
+            </AgentActivityContext.Provider>
           </div>
         </main>
         <div className="quiet-save" aria-live="polite">

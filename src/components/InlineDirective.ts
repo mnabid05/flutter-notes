@@ -3,6 +3,14 @@ import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 export const InlineDirective = Extension.create({
   name: 'inlineDirective',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['paragraph'],
+        attributes: { companionSelection: { default: '', rendered: false, keepOnSplit: false } },
+      },
+    ];
+  },
   addProseMirrorPlugins() {
     return [
       new Plugin({
@@ -16,6 +24,9 @@ export const InlineDirective = Extension.create({
                     class: 'direct-thought',
                     'data-hint':
                       node.textContent.trim() === '/' ? 'a thought for your companion…' : '',
+                    'data-context': node.attrs.companionSelection
+                      ? 'About “' + String(node.attrs.companionSelection).slice(0, 150) + '”'
+                      : '',
                   }),
                 );
             });

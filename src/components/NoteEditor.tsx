@@ -168,7 +168,12 @@ function EditorBody({ doc, ...props }: Props & { doc: Y.Doc }) {
               ? command.node
               : {
                   type: 'agentTurn',
-                  attrs: { turnId, prompt: command.prompt, status: 'thinking' },
+                  attrs: {
+                    turnId,
+                    prompt: command.prompt,
+                    status: 'thinking',
+                    selection: $from.parent.attrs.companionSelection || '',
+                  },
                 };
           // One undoable transaction replaces the directive and opens the next writing line.
           const ed = handlers.current;
@@ -194,10 +199,12 @@ function EditorBody({ doc, ...props }: Props & { doc: Y.Doc }) {
             tr.setNodeMarkup(pos, undefined, {
               ...node.attrs,
               status: 'error',
-              message: 'This thought was interrupted. You can try it again.',
+              message: '',
+              error: 'This thought was interrupted. You can try it again.',
             });
         });
-        if (tr.docChanged) editor.view.dispatch(tr);
+        if (tr.docChanged)
+          editor.view.dispatch(tr.setMeta('agent', true).setMeta('addToHistory', false));
         if (editor.isEmpty && !doc.getMap('metadata').get('initialized')) {
           editor.commands.setContent(props.note.id === 'first-flight' ? seed : blank);
           doc.getMap('metadata').set('initialized', true);

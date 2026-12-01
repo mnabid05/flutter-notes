@@ -940,13 +940,49 @@ button svg {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.inline-answer.thinking {
+.inline-progress {
   font-style: italic;
   color: var(--faint);
   font-size: 12px;
   display: flex;
   align-items: center;
   gap: 9px;
+}
+.inline-source {
+  margin-bottom: 13px;
+  color: var(--faint);
+  font-size: 11px;
+}
+.inline-source summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.inline-source p {
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow: auto;
+}
+.direct-thought[data-context]:not([data-context=''])::before {
+  content: attr(data-context);
+  display: block;
+  font-size: 11px;
+  color: var(--faint);
+  font-style: normal;
+  margin-bottom: 6px;
+}
+.inline-error {
+  color: var(--muted);
+  font:
+    11px/1.7 'DM Sans',
+    sans-serif;
+}
+.streaming-caret {
+  display: inline-block;
+  width: 3px;
+  height: 12px;
+  margin-left: 4px;
+  background: var(--accent);
+  animation: glow 1.6s ease-in-out infinite;
 }
 .inline-thinking-dot {
   width: 4px;
@@ -1279,6 +1315,9 @@ button svg {
   .quiet-document {
     margin-top: 45px;
     padding: 0 25px 120px;
+  }
+  .quiet-document .document-wrap {
+    margin-right: 45px;
   }
   .note-title {
     font-size: 28px;

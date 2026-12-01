@@ -4,6 +4,7 @@ export function nodeText(node: JSONContent): string {
     return (
       '\nUser: ' +
       node.attrs?.prompt +
+      (node.attrs?.selection ? '\nQuoted passage: ' + node.attrs.selection : '') +
       (node.attrs?.status === 'done' ? '\nCompanion: ' + node.attrs?.message : '') +
       '\n'
     );

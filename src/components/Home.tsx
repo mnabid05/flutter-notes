@@ -150,6 +150,8 @@ export default function Home({
           <br />
           Type a command on its own line and press Enter. Any other <code>/ thought</code> goes
           straight to your companion.
+          <br />
+          Highlight a passage and press <kbd>⌘K / Ctrl+K</kbd> to think about it together.
         </p>
       </main>
     </div>

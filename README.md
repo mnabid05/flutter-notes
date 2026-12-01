@@ -4,7 +4,7 @@ A quiet place to think, with a companion that thinks alongside you.
 
 Flutter is a working, single-user notebook inspired by the Flutter Vision demo: a textured canvas, restrained typography, luminous butterfly, margin coaching, and in-document experiments. It includes warm light and dark themes.
 
-![Inline companion](docs/screenshots/inline.jpg)
+![Contextual companion](docs/screenshots/contextual-companion.jpg)
 
 <details>
 <summary>Light home page</summary>
@@ -46,6 +46,8 @@ NODE_ENV=production pnpm start
 - Write rich text with headings, lists, quotes, inline code, and undo/redo.
 - Type `/ your thought` on its own line and press **Enter** to talk directly to the companion. The question and response stay in your note; there is no separate chat panel.
 - Press **⌘K / Ctrl+K** or click the butterfly to begin a `/` thought in the editor. **Shift+Enter** adds a line without submitting.
+- Highlight a passage and press **⌘K / Ctrl+K** to ask about it. The question opens beside the passage, keeps a saved quote, and leaves the original text untouched. Expand “About…” to reread the full quote. Repeating the shortcut in an open question returns to that line.
+- Live replies appear as they are generated. Stop a reply to keep the partial text clearly marked unfinished; retry it in place with the same selected passage. Code, math, and diagram proposals become available only after the full response validates.
 - The home page holds the companion introduction, document library, theme, and export controls. Inside every document, a small butterfly follows your writing and brings optional margin thoughts. Presence is the only preference available while writing.
 - Type `/code`, `/math` (optionally followed by LaTeX), `/diagram`, or `/dice` and press **Enter** to insert a block.
 - Insert and edit LaTeX equations; inline `$…$` input rules are supported.
@@ -73,7 +75,7 @@ NODE_ENV=production pnpm start
 | Medium   |             6.5 seconds |       60 seconds |  45 characters |
 | High     |             3.5 seconds |       25 seconds |  20 characters |
 
-The server also enforces ambient cooldowns, request limits, a 45-second deadline, and cancellation of superseded calls. UI progress stages stream as NDJSON; answer content arrives after the complete structured response validates. Raw keystrokes are not logged or sent to the model.
+The server also enforces ambient cooldowns, request limits, a 45-second deadline, and cancellation of superseded calls. Stages and plain-text reply previews stream as NDJSON. Previews are transient React state, so tokens do not create document writes or undo entries. Only the validated final reply (or explicitly interrupted partial reply) is persisted. Proposed blocks are never available from incomplete model output. The client validates stream events, request revisions, and terminal completion; a disconnected stream cannot silently become a finished answer. Ambient messages remain hidden until complete and current. Raw keystrokes are not logged or sent to the model.
 
 **Offline mode is deliberately labeled.** It offers built-in hints for the sample, a diagram, and a Python example. It is not an on-device language model and does not pretend to answer arbitrary questions.
 
@@ -93,6 +95,8 @@ Python cell ── opaque-origin iframe ── Web Worker ── Pyodide
 - `src/components/NoteEditor.tsx`: document lifecycle, collaboration binding, persistence.
 - `src/components/Blocks.tsx`: code, diagram, and dice node views.
 - `src/components/AgentTurn.tsx`: persisted inline conversations and anchored proposals.
+- `src/components/AgentActivity.tsx`: transient streaming state, separate from the saved note.
+- `src/lib/thought.ts`: selection snapshots and adjacent inline question placement.
 - `src/components/Home.tsx`: document library and notebook preferences.
 - `src/lib/policy.ts`: intervention rules and content fingerprints.
 - `src/lib/context.ts`: structured-note context extraction.
@@ -113,6 +117,8 @@ Diagrams are intentionally limited to a sequence of typed labels. Generated arbi
 
 ## Verification
 
-Automated tests cover intervention policy, silent/offline behavior, schema validation, concurrent Yjs merges, persistence across store re-open, HTTP save/reload, cross-origin rejection, NDJSON responses, inclusion of code/math in stale-response detection, slash routing, and completed-exchange context.
+Automated tests cover intervention policy, silent/offline behavior, schema validation, concurrent Yjs merges, persistence across store re-open, HTTP save/reload, cross-origin rejection, NDJSON responses, inclusion of code/math in stale-response detection, slash routing, and completed-exchange context. Companion tests also cover selected/nested passage preservation, adjacent placement, split Unicode events, truncated/stale/invalid streams, partial output through the actual AI SDK with a mock model, schema failure, and cancellation.
 
 Browser QA covers dark/light modes, home-only preferences, presence controls, pause/resume, inline questions and reload persistence, writing while a proposal is pending, anchored acceptance, math/code insertion, undo, Python execution, and a 100-dice run. Live paid-model responses require your API key and are not asserted by these offline tests.
+
+The streaming and selection flow was also checked in the browser with a controlled local responder: incremental text, continued editing, Stop, retry, preserved quotes, partial-reply persistence, and midstream failure. To reproduce it without credentials, run `pnpm build` then `pnpm exec tsx tests/fixtures/streaming-preview.ts` and visit port 3001. That fixture uses temporary note storage and labels its answers as offline examples; it is never loaded by the normal server. Include “disconnect” in a question to exercise failure recovery.

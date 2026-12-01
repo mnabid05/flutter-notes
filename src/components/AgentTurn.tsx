@@ -2,9 +2,14 @@ import { Node, mergeAttributes } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
 import { responseSchema } from '../lib/schema';
 import { proposedNodes } from '../lib/inline-commands';
+import { useContext } from 'react';
+import { AgentActivityContext } from './AgentActivity';
 
 function TurnView({ node, editor, getPos, extension }: NodeViewProps) {
-  const { prompt, message, status, mode, accepted, turnId } = node.attrs;
+  const { prompt, message, status, mode, accepted, turnId, selection, error } = node.attrs;
+  const current = useContext(AgentActivityContext);
+  const activity = current?.turnId === turnId ? current : null;
+  const preview = status === 'thinking' ? activity?.message : '';
   const parsed = responseSchema.safeParse({
     message: message || '',
     blocks: node.attrs.blocks || [],
@@ -24,30 +29,50 @@ function TurnView({ node, editor, getPos, extension }: NodeViewProps) {
   };
   return (
     <NodeViewWrapper className="agent-turn" data-turn-id={turnId} contentEditable={false}>
+      {selection && (
+        <details className="inline-source">
+          <summary>
+            About “{String(selection).slice(0, 100)}
+            {selection.length > 100 ? '…' : ''}”
+          </summary>
+          <p>{selection}</p>
+        </details>
+      )}
       <p className="inline-question">
         <span aria-hidden="true">→</span>
         {prompt}
       </p>
-      <div className={`inline-answer ${status === 'thinking' ? 'thinking' : ''}`} role="status">
+      <div className="inline-answer">
         {status === 'thinking' ? (
           <>
-            <span className="inline-thinking-dot" />
-            {message || 'Following your thought…'}
-            <button className="inline-stop" onClick={() => extension.options.onStop(turnId)}>
-              Stop
-            </button>
+            {preview && (
+              <p className="streaming-answer">
+                {preview}
+                <span className="streaming-caret" aria-hidden="true" />
+              </p>
+            )}
+            <div className="inline-progress" role="status">
+              <span className="inline-thinking-dot" />
+              {preview ? 'Still thinking…' : activity?.stage || 'Following your thought…'}
+              <button className="inline-stop" onClick={() => extension.options.onStop(turnId)}>
+                Stop
+              </button>
+            </div>
           </>
         ) : (
           <>
             {mode === 'offline' && <span className="inline-mode">offline example</span>}
-            <p>{message}</p>
+            {message && <p>{message}</p>}
             {status === 'error' && (
-              <button
-                className="text-button"
-                onClick={() => extension.options.onRetry(prompt, turnId)}
-              >
-                Try this thought again ↗
-              </button>
+              <div className="inline-error" role="status">
+                {error && <p>{error}</p>}
+                <button
+                  className="text-button"
+                  onClick={() => extension.options.onRetry(prompt, turnId)}
+                >
+                  Try this thought again ↗
+                </button>
+              </div>
             )}
           </>
         )}
@@ -108,7 +133,9 @@ export const AgentTurn = Node.create({
   addAttributes: () => ({
     turnId: { default: '' },
     prompt: { default: '' },
+    selection: { default: '' },
     message: { default: '' },
+    error: { default: '' },
     status: { default: 'thinking' },
     mode: { default: '' },
     blocks: { default: [] },
